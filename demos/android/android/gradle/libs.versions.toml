@@ -1,0 +1,13 @@
+[versions]
+agp = "9.4.1"
+appcompat = "1.8.0"
+core = "1.19.1"
+coreKtx = "1.19.1"
+
+[libraries]
+appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
+core = { group = "androidx.core", name = "core", version.ref = "core" }
+core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }

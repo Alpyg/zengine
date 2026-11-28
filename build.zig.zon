@@ -2,7 +2,7 @@
     .name = .zengine,
     .version = "0.0.0",
     .fingerprint = 0x8c1eeb358ead35e5,
-    .minimum_zig_version = "0.15.2",
+    .minimum_zig_version = "0.17.0",
     .dependencies = .{
         .zflecs = .{
             .url = "git+https://github.com/zig-gamedev/zflecs#d753086b63d9e6bffa717281e8e20545d97c8fc9",

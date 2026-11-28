@@ -7,7 +7,9 @@ pub fn build(
     options: anytype,
     mod: anytype,
     deps: anytype,
-) *std.Build.Step.Compile {
+) ?*std.Build.Step.Compile {
+    if (options.target.result.abi == .android) return null;
+
     const src = b.pathJoin(&.{ "demos", demo_name, "src" });
 
     // Hot-reloadable module. The host watches this shared object.

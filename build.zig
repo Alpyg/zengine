@@ -24,13 +24,6 @@ pub fn build(b: *std.Build) void {
 
     const flecs = zflecs_dep.artifact("flecs");
     const imgui = zgui_dep.artifact("imgui");
-    if (options.target.result.abi == .android) {
-        const libc_file = androidLibCFile(b);
-        flecs.setLibCFile(libc_file);
-        flecs.root_module.pic = true;
-        imgui.setLibCFile(libc_file);
-        imgui.root_module.pic = true;
-    }
     b.getInstallStep().dependOn(&b.addInstallArtifact(flecs, .{}).step);
     b.getInstallStep().dependOn(&b.addInstallArtifact(imgui, .{}).step);
 
@@ -114,59 +107,44 @@ fn linkEngineDeps(step: *std.Build.Step.Compile, deps: anytype) void {
     step.root_module.linkLibrary(deps.imgui);
 }
 
-fn androidLibCFile(b: *std.Build) std.Build.LazyPath {
-    const ndk = b.graph.environ_map.get("ANDROID_NDK_ROOT") orelse
-        @panic("ANDROID_NDK_ROOT is not set; build Android targets inside the devenv shell");
-    const sysroot = b.pathJoin(&.{
-        ndk,
-        "toolchains/llvm/prebuilt/linux-x86_64/sysroot",
-    });
-    const libdir = b.pathJoin(&.{ sysroot, "usr/lib/aarch64-linux-android/26" });
-    return b.addWriteFiles().add("zengine-android-libc.txt", b.fmt(
-        "include_dir={s}/usr/include\n" ++
-            "sys_include_dir={s}/usr/include/aarch64-linux-android\n" ++
-            "cc_dir={s}\n" ++
-            "crt_dir={s}\n" ++
-            "msvc_lib_dir=\n" ++
-            "kernel32_lib_dir=\n" ++
-            "darwin_sdk_dir=\n",
-        .{ sysroot, sysroot, libdir, libdir },
-    ));
-}
-
 pub const Examples = struct {
     pub const sandbox = @import("demos/sandbox/build.zig");
     pub const hotmod = @import("demos/hotmod/build.zig");
+    pub const android = @import("demos/android/build.zig");
 };
 
 pub fn buildExamples(b: *std.Build, options: anytype, mod: anytype, deps: anytype) void {
     const examples = @typeInfo(Examples).@"struct".decl_names;
     inline for (examples) |example| {
-        _ = buildExe(b, @field(Examples, example), options, mod, deps);
+        _ = buildDemo(b, @field(Examples, example), options, mod, deps);
     }
 }
 
-fn buildExe(
+/// Builds a demo artifact and wires the matching install/run steps for it.
+/// A demo returns `null` when it does not support the requested target; the
+/// build system then skips it. Executables get a run step, libraries (for
+/// example, host-loaded shared objects) only get installed.
+fn buildDemo(
     b: *std.Build,
     example: anytype,
     options: anytype,
     mod: anytype,
     deps: anytype,
-) *std.Build.Step.Compile {
-    const exe = example.build(b, options, mod, deps);
-    linkEngineDeps(exe, deps);
+) void {
+    const artifact = example.build(b, options, mod, deps) orelse return;
 
-    const install_exe = b.addInstallArtifact(exe, .{});
-    b.getInstallStep().dependOn(&install_exe.step);
-    b.step(example.demo_name, "Build '" ++ example.demo_name ++ "' demo").dependOn(&install_exe.step);
+    const install = b.addInstallArtifact(artifact, .{});
+    b.getInstallStep().dependOn(&install.step);
+    b.step(example.demo_name, "Build '" ++ example.demo_name ++ "' demo").dependOn(&install.step);
 
-    const run_cmd = b.addRunArtifact(exe);
-    run_cmd.step.dependOn(&install_exe.step);
+    if (artifact.kind != .exe) return;
+
+    linkEngineDeps(artifact, deps);
+
+    const run_cmd = b.addRunArtifact(artifact);
+    run_cmd.step.dependOn(&install.step);
     b.step(example.demo_name ++ "-run", "Run '" ++ example.demo_name ++ "' demo").dependOn(&run_cmd.step);
-
-    return exe;
 }
-
 fn buildShaderCompiler(b: *std.Build) *std.Build.Step.Compile {
     const zslang_dep = b.dependency("zslang", .{
         .target = b.graph.host,

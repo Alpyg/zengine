@@ -110,11 +110,42 @@ export fn zengine_module_v1() *const z.hot.ModuleDesc {
 The host can also scope registrations manually with `Ecs.beginModule` /
 `Ecs.endModule` and tear them down with `Ecs.deinitModule`.
 
+## Android demo
+
+`demos/android` is an AR-free scene the engine renders straight into the
+swapchain — a cube at the origin viewed by a static camera at `z = 5`. It
+ships twice: as a native desktop executable
+(`zig build android-run`) and as an Android `.so` used by an `SDLActivity`
+Gradle host in `demos/android/android/`. The `android` demo is the only one
+wired up for Android builds (`zig build -Dtarget=aarch64-linux-android android`);
+the other demos are skipped on that target.
+
+The Android host mirrors `lensos`'s `android/` directory: SDL3 3.4.18 ships as
+an AAR in `demos/android/android/app/libs/` and is staged to
+`demos/android/android/sdl3/lib/` by the demo's `android-stage` recipe. The Zig
+library is staged into `demos/android/android/app/src/main/jniLibs/arm64-v8a/`
+by the same recipe. The Android recipes live in `demos/android/maskfile.md`.
+
+```sh
+cd demos/android
+mask android-build   # zig build ... android, producing libandroid.so
+mask android-apk     # android-build + android-stage + Gradle assembleDebug
+mask android         # android-build + android-stage + Gradle installDebug
+                     # + am start on the connected device
+```
+
+The same recipes can be run from the repository root with
+`mask --maskfile demos/android/maskfile.md android-build` (and so on).
+
+The Zig library is also built by hand:
+`zig build -Dtarget=aarch64-linux-android -Doptimize=ReleaseFast android`.
+It needs the NDK (`ANDROID_NDK_ROOT`, inside the devenv shell). Android user
+state, including the debug signing keystore, lives in the git-ignored
+`demos/android/.android/` directory.
+
 ## App shaders
 
-Consuming apps call the `buildShaders` helper exported by zengine's
-`build.zig`. The helper compiles every `.slang` file in the given directory
-with `zslang-shaderc` and returns a normal Zig module:
+Consuming apps call the `buildShaders` helper exported by zengine's `build.zig`. The helper compiles every `.slang` file in the given directory with `zslang-shaderc` and returns a normal Zig module:
 
 ```zig
 const zengine_build = @import("zengine");
