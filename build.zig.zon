@@ -28,6 +28,10 @@
             .url = "git+https://github.com/zig-gamedev/zmath#43250209495cfb8a1a8d56c2977c563139c6eafe",
             .hash = "zmath-0.11.0-dev-wjwivaAtAwA7W0_rRXAqdwjWGigw6_pxgsYtAdjUbqUj",
         },
+        .zaudio = .{
+            .url = "git+https://github.com/zig-gamedev/zaudio.git",
+            .hash = "zaudio-0.11.0-dev-_M-91hV9QQDDAxcE4rPrEU90b3yiP25XYL1215u9M4sj",
+        },
         .zstbi = .{
             .url = "git+https://github.com/zig-gamedev/zstbi#6b9bea1fd13eb7c8299f23605b4c6b04fccd9aa7",
             .hash = "zstbi-0.11.0-dev-L0Ea_wGXBwCvXIzUWRNZe-6FpofI_nz4uAOQ4O0Fuxko",

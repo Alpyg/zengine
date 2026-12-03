@@ -21,9 +21,12 @@ pub fn build(b: *std.Build) void {
     const zmath_dep = b.dependency("zmath", options);
     const zpool_dep = b.dependency("zpool", options);
     const zstbi_dep = b.dependency("zstbi", options);
+    const zaudio_dep = b.dependency("zaudio", options);
 
     const flecs = zflecs_dep.artifact("flecs");
+    const miniaudio = zaudio_dep.artifact("miniaudio");
     const imgui = zgui_dep.artifact("imgui");
+    b.getInstallStep().dependOn(&b.addInstallArtifact(miniaudio, .{}).step);
     b.getInstallStep().dependOn(&b.addInstallArtifact(flecs, .{}).step);
     b.getInstallStep().dependOn(&b.addInstallArtifact(imgui, .{}).step);
 
@@ -43,6 +46,7 @@ pub fn build(b: *std.Build) void {
     root_imports.append(b.allocator, .{ .name = "zmath", .module = zmath_dep.module("root") }) catch @panic("oom");
     root_imports.append(b.allocator, .{ .name = "zpool", .module = zpool_dep.module("root") }) catch @panic("oom");
     root_imports.append(b.allocator, .{ .name = "zstbi", .module = zstbi_dep.module("root") }) catch @panic("oom");
+    root_imports.append(b.allocator, .{ .name = "zaudio", .module = zaudio_dep.module("root") }) catch @panic("oom");
     root_imports.append(b.allocator, .{ .name = "shaders", .module = shaders_mod }) catch @panic("oom");
 
     const mod = b.addModule("root", .{
@@ -65,6 +69,7 @@ pub fn build(b: *std.Build) void {
         .flecs = flecs,
         .imgui = imgui,
         .hot = hot_mod,
+        .miniaudio = miniaudio,
     };
 
     const test_mod = b.addModule("root_test", .{
@@ -105,6 +110,7 @@ fn linkEngineDeps(step: *std.Build.Step.Compile, deps: anytype) void {
     step.root_module.linkSystemLibrary("sdl3", .{});
     step.root_module.linkLibrary(deps.flecs);
     step.root_module.linkLibrary(deps.imgui);
+    step.root_module.linkLibrary(deps.miniaudio);
 }
 
 pub const Examples = struct {

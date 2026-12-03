@@ -56,3 +56,6 @@ pub const RenderMeshes = render.render_module.RenderMeshes;
 pub const RenderModule = render.render_module.RenderModule;
 pub const RenderPhase = render.render_module.RenderPhase;
 pub const Renderer = render.render_module.Renderer;
+
+// Audio module
+const audio = @import("audio.zig");

@@ -29,6 +29,8 @@ pub const Phase = enum(u8) {
     render,
     /// Command-buffer submission.
     post_render,
+    /// Audio playback and clip lifecycle.
+    audio,
     /// Cleanup: end-of-frame event queues and transient GPU resources.
     last,
 };
