@@ -285,7 +285,11 @@ pub const Renderer = struct {
 
         const color = if (self.direct) blk: {
             if (!self.ensureDepthTarget(gfx, gfx.swapchain_w, gfx.swapchain_h)) return false;
-            break :blk gfx.swapchain_texture orelse return false;
+            const texture = gfx.swapchain_texture orelse return false;
+            // The pass clears the swapchain itself; the engine's swapchain
+            // clear system must not wipe it afterwards.
+            gfx.swapchain_cleared = true;
+            break :blk texture;
         } else self.scene_color orelse return false;
 
         const depth = self.scene_depth orelse return false;

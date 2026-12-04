@@ -35,7 +35,11 @@ pub const Setup = z.System(z.Phase.startup, struct {
         gfx: z.Resource(*z.Gfx),
         materials: z.Resource(*z.Assets(TestMaterial)),
         meshes: z.Resource(*z.Assets(z.Mesh)),
+        renderer: z.Resource(*z.Renderer),
     ) void {
+        // Keep the swapchain clear in sync with the scene clear color.
+        gfx.clear_color = renderer.clear_color;
+
         const player = ecs.new("Player");
         _ = ecs.add(player, .{
             z.Name{ .value = "Player" },

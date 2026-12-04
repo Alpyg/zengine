@@ -40,9 +40,10 @@ pub const FlycamControls = z.System(z.Phase.update, struct {
         if (input.getKey(.d).pressed) move += right;
         if (input.getKey(.e).pressed) move += up;
         if (input.getKey(.q).pressed) move -= up;
-        move = zm.normalize3(move);
+        // Only normalize when moving: normalizing a zero vector yields NaN.
+        if (zm.lengthSq3(move)[0] > 0) {
+            move = zm.normalize3(move);
 
-        if (!zm.any(zm.isNan(move), 3)) {
             var speed = controller.speed;
             if (input.getKey(.lshift).pressed) speed *= 1.5;
 
@@ -62,11 +63,11 @@ pub const FlycamControls = z.System(z.Phase.update, struct {
 
 pub const DebugMovementSystem = z.System(z.Phase.pre_render, struct {
     pub fn run(
-        q_flycam: z.Query(.{ *z.Transform, *z.GlobalTransform, *FlycamController }, .{}),
+        q_flycam: z.Query(.{ *z.Transform, *FlycamController }, .{}),
     ) void {
         var flycam_it = q_flycam.iter();
         defer flycam_it.deinit();
-        var transform: *z.Transform, var global: *z.GlobalTransform, var controller: *FlycamController = flycam_it.next() orelse return;
+        var transform: *z.Transform, var controller: *FlycamController = flycam_it.next() orelse return;
 
         if (!z.GuiModule.isFrameStarted()) return;
 
@@ -83,14 +84,6 @@ pub const DebugMovementSystem = z.System(z.Phase.pre_render, struct {
 
             _ = zgui.inputFloat("Speed", .{ .v = @ptrCast(&controller.speed) });
             _ = zgui.inputFloat("Sensitivity", .{ .v = @ptrCast(&controller.sensitivity) });
-
-            var global_rotation_euler = zm.loadArr3(zm.quatToRollPitchYaw(global.rotation()));
-
-            var global_position = global.translation();
-            var global_scale = global.scale();
-            _ = zgui.inputFloat4("G Position", .{ .v = @ptrCast(&global_position) });
-            _ = zgui.inputFloat4("G Rotation", .{ .v = @ptrCast(&global_rotation_euler) });
-            _ = zgui.inputFloat4("G Scale", .{ .v = @ptrCast(&global_scale) });
         }
         zgui.end();
     }

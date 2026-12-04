@@ -14,7 +14,6 @@
 const std = @import("std");
 const z = @import("z");
 const zgui = z.zgui;
-const zsdl = z.zsdl;
 
 /// Logical channels bound into the engine's audio module.
 pub const Channels = enum { monsters, passive, weather };
@@ -74,7 +73,7 @@ pub fn main(init: std.process.Init) !void {
 /// Lists `assets/audio/`, registers every audio file with the engine's sample
 /// pool and collects the names for the combo widget.
 fn scanAudioFiles(app: *z.Ecs, io: std.Io, allocator: std.mem.Allocator) !Demo {
-    var demo = Demo{};
+    var demo = Demo{ .allocator = allocator };
 
     var dir = std.Io.Dir.cwd().openDir(io, audio_dir, .{ .iterate = true }) catch |err| {
         std.log.warn("audio demo: cannot open '{s}': {s}", .{ audio_dir, @errorName(err) });
@@ -108,7 +107,6 @@ fn scanAudioFiles(app: *z.Ecs, io: std.Io, allocator: std.mem.Allocator) !Demo {
 
     demo.items = try names.toOwnedSliceSentinel(allocator, 0);
     demo.files = try files.toOwnedSlice(allocator);
-    demo.allocator = allocator;
     return demo;
 }
 
@@ -119,27 +117,6 @@ fn hasAudioExtension(name: []const u8) bool {
     }
     return false;
 }
-
-/// System: clears the swapchain before the UI is drawn. The engine's ImGui
-/// render pass uses `.load`, so the demo owns the background clear.
-pub const ClearSwapchain = z.System(z.Phase.post_render, struct {
-    pub fn run(gfx: z.Resource(z.Gfx)) void {
-        const cmd = gfx.cmd orelse return;
-        const texture = gfx.swapchain_texture orelse return;
-
-        var color_target = zsdl.GPUColorTargetInfo{
-            .texture = texture,
-            .mip_level = 0,
-            .layer_or_depth_plane = 0,
-            .clear_color = .{ .r = 0.12, .g = 0.12, .b = 0.15, .a = 1.0 },
-            .load_op = .clear,
-            .store_op = .store,
-            .cycle = true,
-        };
-        const render_pass = zsdl.beginGPURenderPass(cmd, @ptrCast(&color_target), 1, null);
-        zsdl.endGPURenderPass(render_pass);
-    }
-});
 
 /// System: draws the mixer window — master + per-channel volume sliders and
 /// the clip browser. Volume changes are pushed straight into the engine's

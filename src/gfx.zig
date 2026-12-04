@@ -16,6 +16,9 @@ var window_name: [:0]const u8 = "ZEngine";
 pub const PostRenderPhase = enum {
     pub const PHASE = .{ .parent = z.Phase.post_render };
 
+    /// Swapchain background clear, skipped when a scene pass already cleared
+    /// the swapchain this frame (direct mode).
+    clear,
     /// ImGui draw-data encoding into the swapchain.
     imgui,
     /// Command-buffer submission.
@@ -39,6 +42,12 @@ pub const Gfx = struct {
     swapchain_format: zsdl.GPUTextureFormat = undefined,
     swapchain_w: u32 = 0,
     swapchain_h: u32 = 0,
+
+    /// Background color used by the swapchain clear system.
+    clear_color: zsdl.FColor = .{ .r = 0.12, .g = 0.12, .b = 0.15, .a = 1.0 },
+    /// Set by a render pass that cleared the swapchain (direct mode); the
+    /// clear system skips the frame in that case.
+    swapchain_cleared: bool = false,
 
     /// Transfer buffers used by asset uploads. They cannot be released until
     /// the command buffer that references them has been submitted.
@@ -138,6 +147,31 @@ pub const PreRender = z.System(z.Phase.pre_render, struct {
             gfx.swapchain_h = 0;
             return;
         };
+
+        gfx.swapchain_cleared = false;
+    }
+});
+
+/// System: clears the swapchain to `Gfx.clear_color` before ImGui draws into
+/// it. Skipped when a scene pass already cleared the swapchain this frame.
+pub const Clear = z.System(PostRenderPhase.clear, struct {
+    pub fn run(gfx: z.Resource(*z.Gfx)) void {
+        if (gfx.swapchain_cleared) return;
+
+        const cmd = gfx.cmd orelse return;
+        const texture = gfx.swapchain_texture orelse return;
+
+        var color_target = zsdl.GPUColorTargetInfo{
+            .texture = texture,
+            .mip_level = 0,
+            .layer_or_depth_plane = 0,
+            .clear_color = gfx.clear_color,
+            .load_op = .clear,
+            .store_op = .store,
+            .cycle = true,
+        };
+        const render_pass = zsdl.beginGPURenderPass(cmd, @ptrCast(&color_target), 1, null);
+        zsdl.endGPURenderPass(render_pass);
     }
 });
 
@@ -159,5 +193,6 @@ pub const Cleanup = z.System(z.Phase.last, struct {
         gfx.releaseDeferredTransfers();
         gfx.cmd = null;
         gfx.swapchain_texture = null;
+        gfx.swapchain_cleared = false;
     }
 });
