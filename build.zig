@@ -114,6 +114,7 @@ fn linkEngineDeps(step: *std.Build.Step.Compile, deps: anytype) void {
 }
 
 pub const Examples = struct {
+    pub const audio_demo = @import("demos/audio/build.zig");
     pub const sandbox = @import("demos/sandbox/build.zig");
     pub const hotmod = @import("demos/hotmod/build.zig");
     pub const android = @import("demos/android/build.zig");

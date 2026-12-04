@@ -59,3 +59,8 @@ pub const Renderer = render.render_module.Renderer;
 
 // Audio module
 const audio = @import("audio.zig");
+pub const Audio = audio.Audio;
+pub const AudioWith = audio.AudioWith;
+pub const AudioSample = audio.Sample;
+pub const AudioSamples = audio.Samples;
+pub const AudioPhase = audio.Phase;

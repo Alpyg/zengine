@@ -12,6 +12,11 @@
 //!   sent and the entity is destroyed by the `AudioCheck` system.
 //! - `ClipEndedEvent` - event queue sent once per finished clip.
 //!
+//! Sound routing: every channel group is a child of one master group, so
+//! `Player.setMasterVolume` scales all channels at once and
+//! `Player.setChannelVolume` scales a single channel. The effective volume of
+//! a sound is `sound volume (Clip.Channel) * channel group * master group`.
+//!
 //! Subphases inside `Phase.audio`:
 //!   start - spawns zaudio sounds for fresh `Clip` entities
 //!   done  - applies live volume, sends end events, destroys finished sounds
@@ -67,20 +72,66 @@ pub fn AudioWith(comptime Channels: type, comptime no_device: bool) type {
         /// Value-typed alias for the logical channel set.
         pub const ChannelsValue = Channels;
 
-        /// Singleton: the zaudio engine and one SoundGroup per channel value.
+        /// Singleton: the zaudio engine, one master SoundGroup and one
+        /// SoundGroup per channel value (children of the master group).
         pub const Player = struct {
             pub const RESOURCE = {};
 
             engine: *zaudio.Engine,
+            /// Root group; its volume scales every channel.
+            master: *zaudio.SoundGroup,
             groups: [num_channels]?*zaudio.SoundGroup,
+            /// Last applied master volume (groups start at 1.0).
+            master_volume: f32 = 1.0,
+            /// Last applied per-channel volumes.
+            channel_volumes: [num_channels]f32 = @splat(1.0),
             allocator: std.mem.Allocator = undefined,
+            /// All sounds spawned through this module, in spawn order.
+            /// Destroyed on shutdown so a still-playing clip can't leak
+            /// zaudio's tracked allocations (the engine only frees sounds
+            /// it inlined itself).
+            sounds: std.ArrayListUnmanaged(*zaudio.Sound) = .empty,
+
+            /// Registers a spawned sound for shutdown-time cleanup.
+            pub fn registerSound(self: *Player, sound: *zaudio.Sound) void {
+                self.sounds.append(self.allocator, sound) catch return;
+            }
+
+            /// Removes a sound that has already been destroyed.
+            pub fn unregisterSound(self: *Player, sound: *zaudio.Sound) void {
+                const idx = std.mem.indexOfScalar(
+                    *zaudio.Sound,
+                    self.sounds.items,
+                    sound,
+                ) orelse return;
+                _ = self.sounds.swapRemove(idx);
+            }
 
             pub fn group(self: *Player, channel: Channels) ?*zaudio.SoundGroup {
                 return self.groups[@backingInt(channel)];
             }
 
+            /// Scales the output of every channel at once.
+            pub fn setMasterVolume(self: *Player, volume: f32) void {
+                self.master_volume = volume;
+                zaudio.SoundGroup.setVolume(self.master, volume);
+            }
+
+            /// Scales one channel; combined with the master volume.
+            pub fn setChannelVolume(self: *Player, channel: Channels, volume: f32) void {
+                self.channel_volumes[@backingInt(channel)] = volume;
+                if (self.group(channel)) |g| {
+                    zaudio.SoundGroup.setVolume(g, volume);
+                }
+            }
+
             pub fn init(ecs: *z.Ecs) Player {
                 zaudio.init(ecs.allocator);
+
+                // The sample pool must exist before any system adds clips.
+                if (!ecs.hasResource(Samples)) {
+                    _ = ecs.insert(Samples.init(ecs.allocator));
+                }
 
                 var engine_config = zaudio.Engine.Config.init();
                 engine_config.no_device = if (no_device) .true32 else .false32;
@@ -90,9 +141,13 @@ pub fn AudioWith(comptime Channels: type, comptime no_device: bool) type {
                     std.debug.panic("Failed to create zaudio engine: {s}", .{@errorName(err)});
                 };
 
+                const master = engine.createSoundGroup(.{}, null) catch |err| {
+                    std.debug.panic("Failed to create master SoundGroup: {s}", .{@errorName(err)});
+                };
+
                 var groups: [num_channels]?*zaudio.SoundGroup = @splat(null);
                 for (0..num_channels) |idx| {
-                    groups[idx] = engine.createSoundGroup(.{}, null) catch |err| {
+                    groups[idx] = engine.createSoundGroup(.{}, master) catch |err| {
                         std.debug.panic("Failed to create SoundGroup[{d}]: {s}", .{
                             idx, @errorName(err),
                         });
@@ -101,17 +156,29 @@ pub fn AudioWith(comptime Channels: type, comptime no_device: bool) type {
 
                 return .{
                     .engine = engine,
+                    .master = master,
                     .groups = groups,
                     .allocator = ecs.allocator,
                 };
             }
 
             pub fn deinit(self: *Player, _: *z.Ecs) void {
+                // Destroy any still-playing sounds first; the engine will
+                // not do this for sounds it didn't inline itself.
+                for (self.sounds.items) |sound| {
+                    sound.stop() catch {};
+                    sound.destroy();
+                }
+                self.sounds.deinit(self.allocator);
+
                 for (self.groups) |group_opt| {
                     if (group_opt) |g| {
                         zaudio.SoundGroup.destroy(g);
                     }
                 }
+                zaudio.SoundGroup.destroy(self.master);
+                // Destroying the engine stops and frees every sound still
+                // playing (zaudio.deinit asserts a zero allocation count).
                 zaudio.Engine.destroy(self.engine);
                 zaudio.deinit();
             }
@@ -188,6 +255,7 @@ pub fn AudioWith(comptime Channels: type, comptime no_device: bool) type {
                     };
 
                     clip.sound = sound;
+                    player.registerSound(sound);
                 }
             }
         });
@@ -201,7 +269,6 @@ pub fn AudioWith(comptime Channels: type, comptime no_device: bool) type {
                 events: z.Event(ClipEndedPayload).Writer,
                 q: z.Query(.{ *Clip, *Channel }, .{}),
             ) void {
-                _ = player;
                 const allocator = ecs.allocator;
                 var ended_entities: std.ArrayListUnmanaged(u64) = .empty;
                 defer ended_entities.deinit(allocator);
@@ -220,6 +287,7 @@ pub fn AudioWith(comptime Channels: type, comptime no_device: bool) type {
 
                     sound.stop() catch {};
                     sound.destroy();
+                    player.unregisterSound(sound);
                     clip.sound = null;
                     clip.ended = true;
 
@@ -241,3 +309,4 @@ pub fn AudioWith(comptime Channels: type, comptime no_device: bool) type {
         });
     };
 }
+
