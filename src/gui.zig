@@ -12,9 +12,10 @@ const zgui = @import("zgui");
 
 const z = @import("root.zig");
 
-/// UI scale reference: a 1080p-class display (short edge 1080 px) uses scale
-/// 1.0. Other displays scale proportionally to their short edge.
-const reference_short_side: f32 = 1080.0;
+/// UI scale reference: a 720p-class display (short edge 720 px) uses scale
+/// 1.0. Other displays scale proportionally to their short edge, so a 1080p
+/// screen gets ~1.5x and 4K gets ~4x.
+const reference_short_side: f32 = 720.0;
 
 /// Last scale applied to the ImGui style. Zero until the first sized frame.
 var applied_scale: f32 = 0.0;
