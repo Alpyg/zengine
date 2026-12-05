@@ -219,6 +219,8 @@ fn QueryIter(
 
         it: zflecs.iter_t,
         index: usize = 0,
+        /// Row of the entity most recently returned by `next`.
+        row: usize = 0,
         tables: ComponentsTable = undefined,
         started: bool = false,
         finished: bool = false,
@@ -243,6 +245,13 @@ fn QueryIter(
             return self.it.count();
         }
 
+        /// The entity of the row most recently returned by `next`.
+        pub fn entity(self: *Self) zflecs.entity_t {
+            // flecs points `entities_` at the start of the current table
+            // batch; rows are addressed relative to it, like `tables`.
+            return self.it.entities_[self.row];
+        }
+
         /// Advances to the next entity, or null when all tables are exhausted.
         pub fn next(self: *Self) ?Components {
             if (self.finished) return null;
@@ -261,6 +270,7 @@ fn QueryIter(
             }
 
             defer self.index += 1;
+            self.row = self.index;
 
             var components: Components = undefined;
 

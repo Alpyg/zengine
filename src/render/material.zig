@@ -122,30 +122,10 @@ pub fn Material(comptime S: type) type {
         /// Build the pipeline. The vertex layout is derived from the shader's
         /// reflection; the only runtime input is the uniform values.
         pub fn init(gfx: *z.Gfx, material: Uniforms) !Self {
-            const vs = try zsdl.createGPUShader(gfx.device, &.{
-                .stage = .vertex,
-                .entrypoint = "vertex",
-                .format = .{ .spirv = true },
-                .code_size = @intCast(S.spv.len),
-                .code = @ptrCast(S.spv.ptr),
-                .num_samplers = @max(S.vertex.num_textures, S.vertex.num_samplers),
-                .num_storage_buffers = S.vertex.num_storage_buffers,
-                .num_storage_textures = S.vertex.num_storage_textures,
-                .num_uniform_buffers = S.vertex.num_uniform_buffers,
-            });
+            const vs = try createShader(gfx, .vertex);
             errdefer zsdl.releaseGPUShader(gfx.device, vs);
 
-            const fs = try zsdl.createGPUShader(gfx.device, &.{
-                .stage = .fragment,
-                .entrypoint = "fragment",
-                .format = .{ .spirv = true },
-                .code_size = @intCast(S.spv.len),
-                .code = @ptrCast(S.spv.ptr),
-                .num_samplers = @max(S.fragment.num_textures, S.fragment.num_samplers),
-                .num_storage_buffers = S.fragment.num_storage_buffers,
-                .num_storage_textures = S.fragment.num_storage_textures,
-                .num_uniform_buffers = S.fragment.num_uniform_buffers,
-            });
+            const fs = try createShader(gfx, .fragment);
             errdefer zsdl.releaseGPUShader(gfx.device, fs);
 
             const color_targets = [_]zsdl.GPUColorTargetDescription{.{
@@ -247,6 +227,25 @@ pub fn Material(comptime S: type) type {
         /// Bind the pipeline on the given render pass.
         pub fn bind(self: *const Self, pass: *zsdl.GPURenderPass) void {
             zsdl.bindGPUGraphicsPipeline(pass, self.pipeline);
+        }
+
+        /// Creates the shader for one stage from the compiled SPIR-V.
+        fn createShader(gfx: *z.Gfx, stage: zsdl.GPUShaderStage) !*zsdl.GPUShader {
+            const counts = switch (stage) {
+                .vertex => .{ S.vertex.num_textures, S.vertex.num_samplers, S.vertex.num_storage_buffers, S.vertex.num_storage_textures, S.vertex.num_uniform_buffers },
+                .fragment => .{ S.fragment.num_textures, S.fragment.num_samplers, S.fragment.num_storage_buffers, S.fragment.num_storage_textures, S.fragment.num_uniform_buffers },
+            };
+            return zsdl.createGPUShader(gfx.device, &.{
+                .stage = stage,
+                .entrypoint = if (stage == .vertex) "vertex" else "fragment",
+                .format = .{ .spirv = true },
+                .code_size = @intCast(S.spv.len),
+                .code = @ptrCast(S.spv.ptr),
+                .num_samplers = @max(counts[0], counts[1]),
+                .num_storage_buffers = counts[2],
+                .num_storage_textures = counts[3],
+                .num_uniform_buffers = counts[4],
+            });
         }
     };
 }

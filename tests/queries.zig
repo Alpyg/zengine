@@ -1,6 +1,38 @@
 const std = @import("std");
 const z = @import("z");
 
+test "query iterator exposes the current entity" {
+    const E = struct {
+        pub const Pos = struct {
+            pub const COMPONENT = {};
+            x: i32 = 0,
+        };
+    };
+
+    var ecs = z.Ecs.init(std.testing.allocator);
+    defer ecs.deinit();
+
+    _ = ecs.register(E);
+
+    const a = ecs.new("a");
+    _ = ecs.add(a, E.Pos{ .x = 1 });
+    const b = ecs.new("b");
+    _ = ecs.add(b, E.Pos{ .x = 2 });
+
+    var q = z.Query(.{ E.Pos }, .{}).init(ecs.world);
+    defer q.deinit();
+
+    var it = q.iter();
+    var seen_a = false;
+    var seen_b = false;
+    while (it.next()) |_| {
+        const entity = it.entity();
+        if (entity == a) seen_a = true;
+        if (entity == b) seen_b = true;
+    }
+    try std.testing.expect(seen_a and seen_b);
+}
+
 test "queries expose the correct mutability and values" {
     const E = struct {
         pub const Pos = struct {

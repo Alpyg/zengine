@@ -29,6 +29,10 @@ pub fn Assets(
         /// having to know about GPU resources.
         pending: std.ArrayListUnmanaged(Handle) = .empty,
 
+        /// Assets removed since the last time a consumer drained the queue.
+        /// GPU-side caches use this to release per-asset resources.
+        removed: std.ArrayListUnmanaged(Handle) = .empty,
+
         allocator: std.mem.Allocator,
 
         pub fn init(allocator: std.mem.Allocator) Self {
@@ -42,6 +46,7 @@ pub fn Assets(
         /// and deinitializes the collection.
         pub fn deinit(self: *Self) void {
             self.pending.deinit(self.allocator);
+            self.removed.deinit(self.allocator);
             self.pool.deinit();
         }
 
@@ -69,11 +74,17 @@ pub fn Assets(
                     break;
                 }
             }
+            try self.removed.append(self.allocator, handle);
         }
 
         /// Pops the next queued upload handle, or null when drained.
         pub fn popPending(self: *Self) ?Handle {
             return self.pending.pop();
+        }
+
+        /// Pops the next removed handle, or null when drained.
+        pub fn popRemoved(self: *Self) ?Handle {
+            return self.removed.pop();
         }
 
         pub fn getColumn(self: *Self, handle: Handle, comptime column: Column) !ColumnType(column) {

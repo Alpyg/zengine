@@ -61,12 +61,15 @@ pub const DebugRender = z.System(z.Phase.pre_render, struct {
     }
 });
 
-/// System: draws the offscreen scene texture inside the `Viewport` window,
-/// recreating the render target when the window size changes.
+/// System: draws each camera's offscreen render target inside the `Viewport`
+/// window, resizing the targets to fit the viewport. The target is ensured
+/// before its binding is captured so the binding is not freed between capture
+/// and the deferred ImGui render.
 pub const DebugUIViewportSystem = z.System(z.Phase.render, struct {
     pub fn run(
         gfx: z.Resource(*z.Gfx),
-        renderer: z.Resource(*z.Renderer),
+        targets: z.Resource(*z.RenderTargets),
+        q_camera: z.Query(.{ *z.RenderTarget }, .{}),
     ) void {
         if (!z.GuiModule.isFrameStarted()) return;
 
@@ -77,8 +80,15 @@ pub const DebugUIViewportSystem = z.System(z.Phase.render, struct {
             const width: u32 = @intFromFloat(width_f);
             const height: u32 = @intFromFloat(height_f);
 
-            if (renderer.ensureSceneTarget(gfx, width, height)) {
-                const binding = renderer.sceneBinding();
+            var camera_it = q_camera.iter();
+            while (camera_it.next()) |target| {
+                target.width = width;
+                target.height = height;
+
+                const entity = camera_it.entity();
+                if (targets.ensure(gfx, entity, target.*) == null) continue;
+
+                const binding = targets.bindingFor(entity) orelse continue;
                 const tex_ref = zgui.TextureRef{
                     .tex_data = null,
                     .tex_id = @fromBackingInt(@intCast(@intFromPtr(binding))),
@@ -86,6 +96,7 @@ pub const DebugUIViewportSystem = z.System(z.Phase.render, struct {
 
                 zgui.image(tex_ref, .{ .w = width_f, .h = height_f });
             }
+            camera_it.deinit();
         }
         zgui.end();
     }

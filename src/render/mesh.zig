@@ -147,10 +147,11 @@ pub fn fromAttributes(
         if (i == 0) continue;
         const items = attributeSlice(@field(attributes, input.name));
         if (items.len != vertex_count) {
-            std.debug.panic(
+            std.log.err(
                 "Mesh attribute '{s}' has {d} elements, expected {d}",
                 .{ input.name, items.len, vertex_count },
             );
+            return error.MismatchedAttributeCount;
         }
     }
 

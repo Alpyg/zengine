@@ -54,8 +54,9 @@ pub const MaterialRef = render.render_module.MaterialRef;
 pub const MeshRef = render.render_module.MeshRef;
 pub const RenderMeshes = render.render_module.RenderMeshes;
 pub const RenderModule = render.render_module.RenderModule;
-pub const RenderPhase = render.render_module.RenderPhase;
-pub const Renderer = render.render_module.Renderer;
+pub const RenderPhase = render.render_targets.RenderPhase;
+pub const RenderTarget = render.render_targets.RenderTarget;
+pub const RenderTargets = render.render_targets.RenderTargets;
 
 // Audio module
 const audio = @import("audio.zig");

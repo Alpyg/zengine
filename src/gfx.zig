@@ -130,6 +130,10 @@ pub const PreRender = z.System(z.Phase.pre_render, struct {
             return;
         };
 
+        // Swapchain format can change on resize or surface reconfiguration
+        // (esp. Android), so refresh it every frame.
+        gfx.swapchain_format = zsdl.getGPUSwapchainTextureFormat(gfx.device, gfx.window);
+
         zsdl.waitAndAcquireGPUSwapchainTexture(
             gfx.cmd.?,
             gfx.window,
@@ -161,7 +165,7 @@ pub const Clear = z.System(PostRenderPhase.clear, struct {
         const cmd = gfx.cmd orelse return;
         const texture = gfx.swapchain_texture orelse return;
 
-        var color_target = zsdl.GPUColorTargetInfo{
+        const color_target = zsdl.GPUColorTargetInfo{
             .texture = texture,
             .mip_level = 0,
             .layer_or_depth_plane = 0,
@@ -170,13 +174,18 @@ pub const Clear = z.System(PostRenderPhase.clear, struct {
             .store_op = .store,
             .cycle = true,
         };
-        const render_pass = zsdl.beginGPURenderPass(cmd, @ptrCast(&color_target), 1, null);
+        const render_pass = zsdl.beginGPURenderPass(
+            cmd,
+            &[_]zsdl.GPUColorTargetInfo{color_target},
+            1,
+            null,
+        );
         zsdl.endGPURenderPass(render_pass);
     }
 });
 
 /// System: submits the frame's command buffer.
-pub const Render = z.System(PostRenderPhase.submit, struct {
+pub const Submit = z.System(PostRenderPhase.submit, struct {
     pub fn run(gfx: z.Resource(z.Gfx)) void {
         const cmd = gfx.cmd orelse return;
 

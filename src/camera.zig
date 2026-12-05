@@ -55,22 +55,24 @@ pub const Camera = struct {
     }
 };
 
-/// System: updates every camera's matrices from its world transform and the
-/// current scene viewport aspect ratio.
+/// System: updates every camera's matrices from its world transform and its
+/// render target's aspect ratio.
 pub const UpdateCameraMatricesSystem = z.System(z.Phase.pre_render, struct {
     pub fn run(
-        renderer: z.Resource(z.Renderer),
-        q_camera: z.Query(.{ *z.Camera, z.GlobalTransform }, .{}),
+        gfx: z.Resource(*z.Gfx),
+        q_camera: z.Query(.{ *z.Camera, z.GlobalTransform, z.RenderTarget }, .{}),
     ) void {
-        if (renderer.scene_w == 0 or renderer.scene_h == 0) return;
-
-        const aspect_ratio =
-            @as(f32, @floatFromInt(renderer.scene_w)) /
-            @as(f32, @floatFromInt(renderer.scene_h));
-
         var camera_it = q_camera.iter();
         while (camera_it.next()) |camera_tuple| {
-            var camera: *z.Camera, const transform: *const z.GlobalTransform = camera_tuple;
+            var camera: *z.Camera, const transform: *const z.GlobalTransform, const target: *const z.RenderTarget = camera_tuple;
+
+            const size = z.RenderTargets.sizeOf(gfx, target.*);
+            if (size[0] == 0 or size[1] == 0) continue;
+
+            const aspect_ratio =
+                @as(f32, @floatFromInt(size[0])) /
+                @as(f32, @floatFromInt(size[1]));
+
             camera.calculate_matrices(transform, aspect_ratio);
         }
     }

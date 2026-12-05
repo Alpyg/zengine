@@ -1,7 +1,7 @@
 //! AR-free 3D demo: a cube at the origin viewed from a static camera at
-//! z = 5. Renders to the swapchain (`renderer.direct`) with no offscreen
-//! scene target, so it only needs gfx, transform/render, camera and the
-//! shader-backed material path — nothing AR-specific.
+//! z = 5. The camera's `RenderTarget` is `.direct`, so the scene renders
+//! straight into the swapchain with no offscreen target — nothing
+//! AR-specific is needed.
 
 const std = @import("std");
 
@@ -66,12 +66,7 @@ pub const Setup = z.System(z.Phase.startup, struct {
         gfx: z.Resource(*z.Gfx),
         materials: z.Resource(*z.Assets(TestMaterial)),
         meshes: z.Resource(*z.Assets(z.Mesh)),
-        renderer: z.Resource(*z.Renderer),
     ) void {
-        // Fullscreen swapchain target; the engine skips the offscreen scene
-        // target and the editor viewport plumbing — one target, no hitches.
-        renderer.direct = true;
-
         const material = TestMaterial.init(gfx, .{}) catch |err|
             std.debug.panic("material init failed: {s}", .{@errorName(err)});
         const material_handle = materials.add(material) catch @panic("OOM");
@@ -97,6 +92,7 @@ pub const Setup = z.System(z.Phase.startup, struct {
             z.Camera{},
             camera_transform,
             z.GlobalTransform{},
+            z.RenderTarget{ .kind = .direct },
         });
     }
 });
