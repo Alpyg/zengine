@@ -28,6 +28,10 @@ pub const Teardown = enum { reload, unload };
 pub const Entry = struct {
     name: []const u8 = "root",
     systems: std.ArrayListUnmanaged(zflecs.entity_t) = .empty,
+    /// Observer entities. Deleting an observer entity finalizes it (flecs
+    /// 4.1.5 has no observer fini; see docs/observer-spike.md), so scope
+    /// teardown deletes them.
+    observers: std.ArrayListUnmanaged(zflecs.entity_t) = .empty,
     deinit_fns: std.ArrayListUnmanaged(*const fn (*Ecs) void) = .empty,
     /// Resource/event deinitializers. Kept separate from `deinit_fns` so a
     /// reload can preserve the values.
@@ -74,6 +78,16 @@ pub fn addSystem(self: *Ecs, entity: zflecs.entity_t) void {
         if (existing == entity) return;
     }
     systems.append(self.allocator, entity) catch @panic("oom");
+}
+
+/// Tracks an observer entity for scope teardown. `zflecs.delete` on the
+/// observer entity fully finalizes it (verified by the observer spike).
+pub fn addObserver(self: *Ecs, entity: zflecs.entity_t) void {
+    const observers = &currentEntry(self).observers;
+    for (observers.items) |existing| {
+        if (existing == entity) return;
+    }
+    observers.append(self.allocator, entity) catch @panic("oom");
 }
 
 pub fn addRemoval(self: *Ecs, f: *const fn (*Ecs) void) void {
@@ -150,6 +164,12 @@ pub fn deinitScope(self: *Ecs, handle: Handle, teardown: Teardown) void {
         zflecs.enable(self.world, system, false);
     }
 
+    // Observers stop firing as soon as their entity is deleted; do it before
+    // user teardown so no callback observes half-torn-down state.
+    for (scope_value.observers.items) |observer| {
+        zflecs.delete(self.world, observer);
+    }
+
     var i = scope_value.deinit_fns.items.len;
     while (i > 0) {
         i -= 1;
@@ -171,6 +191,7 @@ pub fn deinitScope(self: *Ecs, handle: Handle, teardown: Teardown) void {
     }
 
     scope_value.systems.deinit(self.allocator);
+    scope_value.observers.deinit(self.allocator);
     scope_value.deinit_fns.deinit(self.allocator);
     scope_value.resource_deinit_fns.deinit(self.allocator);
     scope_value.removals.deinit(self.allocator);

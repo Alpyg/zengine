@@ -4,6 +4,7 @@
 //! - `RESOURCE`      -> singleton resource
 //! - `COMPONENT`     -> component, or a tag when zero-sized
 //! - `phase` + `run` -> system
+//! - `OBSERVER` + `run` -> observer (produced by `z.Observer(...)`)
 //! - `PHASE`         -> phase enum
 //! - `EVENT_QUEUE`   -> event queue
 //! - other structs   -> namespaces traversed recursively
@@ -16,6 +17,8 @@ const zflecs = @import("zflecs");
 
 const ecs_mod = @import("../ecs.zig");
 const Ecs = ecs_mod.Ecs;
+const observer_mod = @import("../observer.zig");
+const query_mod = @import("../query.zig");
 const phases = @import("phases.zig");
 const scopes = @import("scopes.zig");
 
@@ -64,6 +67,64 @@ pub fn registerSystem(self: *Ecs, comptime T: type) void {
 /// system can be deleted and the new one registered under the same stable name.
 fn systemName(comptime T: type) [:0]const u8 {
     return comptime std.fmt.comptimePrint("system_{x}", .{
+        std.hash.Wyhash.hash(0, @typeName(T)),
+    });
+}
+
+/// Adds one observer to the world, builds its `observer_desc_t` (query terms
+/// from the component parameters plus the trigger component, the event from
+/// the trigger kind) and initializes its argument tuple.
+pub fn registerObserver(self: *Ecs, comptime T: type) void {
+    if (self.layouts.conflict) return;
+
+    // Stable hashed name + lookup guard, same trick as systems: a type
+    // reachable from two namespaces must not be registered twice.
+    if (zflecs.lookup(self.world, observerName(T).ptr) != 0) {
+        std.log.debug("Observer `{s}` is already registered; skipping", .{@typeName(T)});
+        return;
+    }
+
+    var terms: [zflecs.FLECS_TERM_COUNT_MAX]zflecs.term_t = @splat(.{});
+    var count: usize = 0;
+
+    // Component parameters come first (term order matches parameter order,
+    // which the generated callback relies on); register their types so
+    // `zflecs.id` is valid even if the component was not registered yet.
+    inline for (T.param_kinds, T.component_params) |kind, cp| {
+        if (kind != .component) continue;
+        if (zflecs.id(cp.base) == 0) registerComponentType(self, cp.base);
+        terms[count] = query_mod.parseQueryTypeTerm(cp.param_type);
+        count += 1;
+    }
+
+    // The trigger component scopes the event; give it its own term when no
+    // component parameter already covers it. flecs requires >= 1 term.
+    if (!T.trigger_is_param) {
+        if (zflecs.id(T.trigger.component) == 0) registerComponentType(self, T.trigger.component);
+        terms[count] = .{ .id = zflecs.id(T.trigger.component) };
+        count += 1;
+    }
+    std.debug.assert(count > 0);
+
+    var desc = zflecs.observer_desc_t{ .callback = T.callback };
+    desc.query.terms = terms;
+    desc.events[0] = observer_mod.eventEntity(T.trigger.kind);
+    desc.yield_existing = T.flags.yield_existing;
+    desc.global_observer = T.flags.global;
+
+    const entity = zflecs.OBSERVER(self.world, observerName(T), &desc);
+    scopes.addObserver(self, entity);
+
+    if (@hasDecl(T, "init")) T.init(self);
+    if (@hasDecl(T, "deinit")) scopes.addDeinit(self, scopes.systemDeinit(T));
+
+    std.log.debug("Registered observer `{s}`", .{@typeName(T)});
+}
+
+/// Observer entity name, stable across hot reloads (same trick as
+/// `systemName`).
+fn observerName(comptime T: type) [:0]const u8 {
+    return comptime std.fmt.comptimePrint("observer_{x}", .{
         std.hash.Wyhash.hash(0, @typeName(T)),
     });
 }
@@ -184,6 +245,11 @@ pub fn register(self: *Ecs, T: type) *Ecs {
         return self;
     }
 
+    if (isObserver(T)) {
+        registerObserver(self, T);
+        return self;
+    }
+
     if (@hasDecl(T, "COMPONENT")) {
         registerComponentType(self, T);
         return self;
@@ -210,15 +276,16 @@ pub fn register(self: *Ecs, T: type) *Ecs {
         if (@TypeOf(Child) != type) continue;
         // Skip the namespace's self alias (`const M = @This()`).
         if (Child == T) continue;
-        if (!isSystem(Child)) _ = register(self, Child);
+        if (!isSystem(Child) and !isObserver(Child)) _ = register(self, Child);
     }
 
-    // Second pass: systems, in declaration order.
+    // Second pass: systems and observers, in declaration order. Observers
+    // register here (not in the first pass) so their components exist.
     inline for (decl_names) |decl_name| {
         const Child = @field(T, decl_name);
         if (@TypeOf(Child) != type) continue;
         if (Child == T) continue;
-        if (isSystem(Child)) _ = register(self, Child);
+        if (isSystem(Child) or isObserver(Child)) _ = register(self, Child);
     }
 
     return self;
@@ -297,6 +364,11 @@ pub fn hasResource(self: *Ecs, comptime T: type) bool {
 
 pub inline fn isSystem(comptime T: type) bool {
     return @hasDecl(T, "phase") and @hasDecl(T, "run");
+}
+
+/// Whether `T` is an observer produced by `z.Observer(...)`.
+pub inline fn isObserver(comptime T: type) bool {
+    return @hasDecl(T, "OBSERVER") and @hasDecl(T, "run");
 }
 
 /// Whether a registration observed a component layout mismatch.

@@ -15,6 +15,44 @@ const zflecs = @import("zflecs");
 
 const phase_mod = @import("phase.zig");
 
+/// How one `run` parameter is provided by the engine. Used by observer
+/// (`Observer`) argument binding; `System.init` keeps an equivalent
+/// if/else chain because Zig only branch-elides direct type comparisons.
+pub const ParamKind = enum {
+    /// `*z.Ecs`
+    ecs,
+    /// `*zflecs.world_t`
+    world,
+    /// Pointer to a `RESOURCE` singleton.
+    resource,
+    /// A struct type with an `init(world)` method.
+    init_value,
+    /// `zflecs.entity_t` (observers receive the matched entity).
+    entity,
+    /// Not engine-provided (components, filters, ...).
+    none,
+};
+
+/// Classifies one parameter type of a `run` function. `EcsPtr` is the
+/// engine `*z.Ecs` type as seen by the caller.
+pub fn classifyParam(comptime PT: type, comptime EcsPtr: type) ParamKind {
+    if (PT == EcsPtr) return .ecs;
+    if (PT == *zflecs.world_t) return .world;
+    if (PT == zflecs.entity_t) return .entity;
+    if (@typeInfo(PT) == .pointer) {
+        const ptr = @typeInfo(PT).pointer;
+        if (ptr.size == .one and
+            @typeInfo(ptr.child) == .@"struct" and
+            @hasDecl(ptr.child, "RESOURCE"))
+        {
+            return .resource;
+        }
+        return .none;
+    }
+    if (@typeInfo(PT) == .@"struct" and @hasDecl(PT, "init")) return .init_value;
+    return .none;
+}
+
 pub fn System(phase_value: anytype, comptime S: anytype) type {
     const param_types = @typeInfo(@TypeOf(S.run)).@"fn".param_types;
 

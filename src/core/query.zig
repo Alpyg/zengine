@@ -80,13 +80,17 @@ pub fn Query(comptime Components: anytype, comptime Filters: anytype) type {
     };
 }
 
-const QueryField = struct {
+/// Parsed shape of a query component expression (see the module header).
+/// Public so observers can build their query terms from `run` parameters.
+pub const QueryField = struct {
     component: type,
     mutable: bool,
     optional: bool,
 };
 
-fn parseQueryField(comptime T: type) QueryField {
+/// Parsed shape of a query component expression (see the module header).
+/// Public so observers can build their query terms from `run` parameters.
+pub fn parseQueryField(comptime T: type) QueryField {
     const info = @typeInfo(T);
 
     const optional = info == .optional;
@@ -133,7 +137,9 @@ fn baseComponent(comptime T: type) type {
     return T;
 }
 
-fn parseQueryTypeTerm(comptime T: type) zflecs.term_t {
+/// Builds the flecs term for one component expression. Public so observer
+/// registration can build term arrays without constructing a `Query`.
+pub fn parseQueryTypeTerm(comptime T: type) zflecs.term_t {
     const field = parseQueryField(T);
     const base = unwrapOptional(T);
 

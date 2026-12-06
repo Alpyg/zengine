@@ -17,6 +17,7 @@ pub const hot = @import("hot/module.zig");
 pub const Ecs = @import("core/ecs.zig");
 pub const Assets = Ecs.Assets;
 pub const Event = Ecs.Event;
+pub const Observer = Ecs.Observer;
 pub const Parent = Ecs.Parent;
 pub const Phase = Ecs.Phase;
 pub const Query = Ecs.Query;
@@ -24,6 +25,15 @@ pub const Resource = Ecs.Resource;
 pub const System = Ecs.System;
 pub const With = Ecs.With;
 pub const Without = Ecs.Without;
+
+// Observers (`z.Observer(struct { pub fn run(...) void { ... } })`)
+const observer = @import("core/observer.zig");
+pub const On = observer.On;
+pub const Add = observer.Add;
+pub const Remove = observer.Remove;
+pub const Set = observer.Set;
+pub const Delete = observer.Delete;
+pub const Entity = observer.Entity;
 
 // Engine namespaces (register with `ecs.register(T)`)
 pub const CameraModule = @import("camera.zig");

@@ -5,6 +5,7 @@
 //! - a type with `RESOURCE` is a singleton resource; `init(ecs)` is called once
 //! - a type with `COMPONENT` is a component, or a tag when it is zero-sized
 //! - a type with `phase` + `run` is a system (produced by `System(...)`)
+//! - a type with `OBSERVER` + `run` is an observer (produced by `Observer(...)`)
 //! - a type with `PHASE` is a phase enum; `.{ .parent = Phase.x }` registers it
 //!   as a set under `x`, while `.{ }` registers a top-level phase chain
 //! - a type with `EVENT_QUEUE` comes from `Event(T)`
@@ -31,6 +32,7 @@ const scopes_mod = @import("ecs/scopes.zig");
 
 pub const Assets = @import("assets.zig").Assets;
 pub const Event = @import("event.zig").Event;
+pub const Observer = @import("observer.zig").Observer;
 pub const Parent = @import("query.zig").Parent;
 pub const Phase = @import("phase.zig").Phase;
 pub const Query = @import("query.zig").Query;
