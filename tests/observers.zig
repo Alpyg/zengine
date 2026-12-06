@@ -360,3 +360,40 @@ test "observer flags and bare On(T) mean OnAdd" {
     _ = ecs.add(e, E.Tag{});
     try std.testing.expectEqual(@as(u32, 1), state.hits);
 }
+test "trigger carries the matched entity" {
+    const state = struct {
+        var last: ?z.Entity = null;
+        var hits: u32 = 0;
+    };
+
+    const E = struct {
+        pub const Pos = struct {
+            pub const COMPONENT = {};
+            x: i32 = 0,
+        };
+
+        pub const WatchPos = z.Observer(struct {
+            pub fn run(trigger: z.On(z.Add(Pos))) void {
+                state.last = trigger.entity;
+                state.hits += 1;
+            }
+        });
+    };
+
+    var ecs = newEcs();
+    defer ecs.deinit();
+    _ = ecs.register(E);
+
+    state.hits = 0;
+    state.last = null;
+
+    const a = ecs.new("a");
+    _ = ecs.add(a, E.Pos{ .x = 1 });
+    try std.testing.expectEqual(@as(u32, 1), state.hits);
+    try std.testing.expectEqual(a, state.last.?);
+
+    const b = ecs.new("b");
+    _ = ecs.add(b, E.Pos{ .x = 2 });
+    try std.testing.expectEqual(@as(u32, 2), state.hits);
+    try std.testing.expectEqual(b, state.last.?);
+}

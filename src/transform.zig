@@ -2,8 +2,27 @@
 //!
 //! `Transform` stores an entity's position, rotation and scale relative to its
 //! parent (or to the world when it has no parent). `GlobalTransform` caches the
-//! resulting world-space matrix, which is recomputed once per frame by
-//! `PropagateParentTransform` and consumed by rendering and camera systems.
+//! resulting world-space matrix, which is consumed by rendering and camera
+//! systems.
+//!
+//! Propagation is dirty-driven instead of a full per-frame scan. Observers add
+//! the zero-sized `DirtyGlobalTransform` tag when a `Transform` is added or
+//! set, and when a `ChildOf` relationship is removed (which orphans or
+//! reparents the entity); `PropagateParentTransform` (`Phase.post_update`)
+//! then recomputes `GlobalTransform` only for tagged entities and marks their
+//! children, so the change cascades down the hierarchy.
+//!
+//! Propagation is eventually consistent: an entity is settled with the parent
+//! value that exists when it is visited, so a parent whose `Transform` is set
+//! after its children were already processed re-marks them and they settle on
+//! the next propagation pass. A hierarchy of depth `n` therefore settles in
+//! at most `n + 1` passes after the last write.
+//!
+//! Writes through `Ecs.add` / `zflecs.set` signal themselves automatically.
+//! In-place writes through a mutable query field (e.g.
+//! `transform.translation += ...`) are invisible to flecs, so code that does
+//! them must signal the change with `zflecs.modified(world, entity, Transform)`
+//! to keep `GlobalTransform` up to date.
 //!
 //! Vectors follow zmath's row-vector convention: a point is transformed as
 //! `p' = p * S * R * T`, so the composed local matrix is `S * R * T`. The
@@ -13,6 +32,7 @@
 const zm = @import("zmath");
 
 const z = @import("root.zig");
+const zflecs = @import("zflecs");
 
 /// Component: local transform, relative to its parent.
 pub const Transform = struct {
@@ -144,6 +164,17 @@ pub const GlobalTransform = struct {
     }
 };
 
+/// Component: tag marking an entity's `GlobalTransform` as stale.
+///
+/// Added by the `MarkTransformDirty` and `InitGlobalTransform` observers when
+/// a `Transform` is added or set, by `MarkOrphanDirty` when a `ChildOf`
+/// relationship is removed, and by `PropagateParentTransform` for the children
+/// of every entity it propagates. The propagation system removes the tag after
+/// recomputing the entity's world transform.
+pub const DirtyGlobalTransform = struct {
+    pub const COMPONENT = {};
+};
+
 /// Component: human-readable name attached to an entity.
 pub const Name = struct {
     pub const COMPONENT = {};
@@ -153,27 +184,89 @@ pub const Name = struct {
     value: []const u8,
 };
 
-/// System: recomputes each entity's `GlobalTransform` from its `Transform`
-/// and, when present, its parent's `GlobalTransform`.
+/// Adds `DirtyGlobalTransform` to `e` unless it is already dirty. flecs adds
+/// are idempotent; the check keeps repeat events from queueing redundant
+/// operations.
+fn markTransformDirty(world: *zflecs.world_t, e: z.Entity) void {
+    if (!zflecs.has_id(world, e, zflecs.id(DirtyGlobalTransform))) {
+        zflecs.add(world, e, DirtyGlobalTransform);
+    }
+}
+
+/// Observer: mark `DirtyGlobalTransform` when `Transform` is set. `OnSet`
+/// also fires on the first add, so a fresh entity gets its initial
+/// propagation.
+pub const MarkTransformDirty = z.Observer(struct {
+    pub fn run(ecs: *z.Ecs, trigger: z.On(z.Set(Transform))) void {
+        markTransformDirty(ecs.world, trigger.entity);
+    }
+});
+
+/// Observer: give a freshly added `Transform` the `GlobalTransform` the
+/// propagation system requires, and mark it for the initial propagation.
+/// `OnAdd` fires before the value is written, but the callback only adds
+/// tags and never reads `Transform`.
+pub const InitGlobalTransform = z.Observer(struct {
+    pub fn run(ecs: *z.Ecs, trigger: z.On(z.Add(Transform))) void {
+        const e = trigger.entity;
+        if (!zflecs.has_id(ecs.world, e, zflecs.id(GlobalTransform))) {
+            zflecs.add(ecs.world, e, GlobalTransform);
+        }
+        markTransformDirty(ecs.world, e);
+    }
+});
+
+/// Observer: when a `ChildOf` relationship is removed the entity is orphaned
+/// or reparented — mark it dirty so it re-settles under its new or absent
+/// parent. Deleting a parent deletes its children with it, so there is no
+/// orphan to re-settle in that case.
+pub const MarkOrphanDirty = z.Observer(struct {
+    pub fn run(ecs: *z.Ecs, trigger: z.On(z.RemoveRel(.child_of))) void {
+        markTransformDirty(ecs.world, trigger.entity);
+    }
+});
+
+/// Marks all direct children of `parent` with `DirtyGlobalTransform` so their
+/// world transforms re-settle after the parent changed.
+fn markChildrenDirty(world: *zflecs.world_t, parent: z.Entity) void {
+    var it = zflecs.children(world, parent);
+    while (zflecs.children_next(&it)) {
+        const rows: usize = @intCast(it.count());
+        for (0..rows) |row| {
+            zflecs.add(world, it.entities_[row], DirtyGlobalTransform);
+        }
+    }
+}
+
+/// System: recomputes `GlobalTransform` for entities tagged
+/// `DirtyGlobalTransform` and, when present, composes it from the parent's
+/// value reached through zflecs' `ChildOf` cascade. After propagating an
+/// entity it removes the tag and marks its children dirty, so the change
+/// cascades down the hierarchy.
 ///
 /// Runs in `Phase.post_update`, after gameplay systems have updated local
-/// transforms and before rendering reads world transforms. The parent is
-/// reached through zflecs' `ChildOf` cascade, so the value used is the parent's
-/// `GlobalTransform` as it exists at that point in the iteration; in deep
-/// hierarchies a parent that is visited after its children may only settle on
-/// the following frame.
+/// transforms and before rendering reads world transforms. Propagation is
+/// eventually consistent: an entity is settled with the parent value that
+/// exists when it is visited, so a parent set after its children were already
+/// processed re-marks them and they settle on the next pass.
 pub const PropagateParentTransform = z.System(z.Phase.post_update, struct {
-    pub fn run(q: z.Query(.{ z.Transform, *z.GlobalTransform, ?z.Parent(z.GlobalTransform) }, .{})) void {
+    pub fn run(
+        q: z.Query(.{ z.Transform, *z.GlobalTransform, ?z.Parent(z.GlobalTransform) }, .{z.With(z.DirtyGlobalTransform)}),
+        ecs: *z.Ecs,
+    ) void {
         var it = q.iter();
-        var i: usize = 0;
-        while (it.next()) |transforms| : (i += 1) {
+        while (it.next()) |transforms| {
             const transform: *const z.Transform, var global: *z.GlobalTransform, const parent: ?*const z.GlobalTransform = transforms;
+            const e = it.entity();
 
             if (parent) |p| {
                 global.transform = zm.mul(p.transform, transform.mat());
             } else {
                 global.transform = transform.mat();
             }
+
+            zflecs.remove(ecs.world, e, DirtyGlobalTransform);
+            markChildrenDirty(ecs.world, e);
         }
     }
 });

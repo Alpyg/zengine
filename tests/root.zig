@@ -8,6 +8,7 @@ test {
     _ = @import("observers.zig");
     _ = @import("phases.zig");
     _ = @import("queries.zig");
+    _ = @import("transform_dirty.zig");
     _ = @import("audio.zig");
     _ = @import("resources.zig");
 }

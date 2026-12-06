@@ -33,6 +33,8 @@ pub const Add = observer.Add;
 pub const Remove = observer.Remove;
 pub const Set = observer.Set;
 pub const Delete = observer.Delete;
+pub const RemoveRel = observer.RemoveRel;
+pub const Rel = observer.Rel;
 pub const Entity = observer.Entity;
 
 // Engine namespaces (register with `ecs.register(T)`)
@@ -49,6 +51,7 @@ pub const Camera = CameraModule.Camera;
 pub const Fps = FpsModule.Fps;
 pub const Gfx = GfxModule.Gfx;
 pub const PostRenderPhase = GfxModule.PostRenderPhase;
+pub const DirtyGlobalTransform = TransformModule.DirtyGlobalTransform;
 pub const GlobalTransform = TransformModule.GlobalTransform;
 pub const Input = InputModule.Input;
 pub const Name = TransformModule.Name;

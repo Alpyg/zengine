@@ -20,7 +20,9 @@
 //! ```
 //!
 //! `run` parameters, following the same rules as `System`:
-//! - exactly one `z.On(...)` trigger parameter is required;
+//! - exactly one `z.On(...)` trigger parameter is required; it also carries
+//!   the matched entity as `trigger.entity`, so `run(ecs, trigger)` is enough
+//!   when only the entity is needed;
 //! - `*z.Ecs` / `*zflecs.world_t` are passed through;
 //! - pointers to `RESOURCE` singletons are bound at registration;
 //! - other types with `init(world)` are initialized once;
@@ -38,6 +40,12 @@
 //! written, so component parameters read uninitialized data during an add.
 //! `OnSet` fires after the write (and also fires when a component is first
 //! added) — prefer `z.On(z.Set(T))` when the callback needs the value.
+//!
+//! Relationship triggers scope a relationship instead of a component:
+//! `z.On(z.RemoveRel(.child_of))` fires when a `ChildOf` pair is removed from
+//! an entity, whatever the target. flecs 4.1.5 observers only match the
+//! wildcard pair form, and pair terms carry no field data, so the matched
+//! entity is the relationship's subject (see docs/observer-spike.md).
 //!
 //! The generated callback iterates the observer's live `iter_t` (never
 //! creating a new query iterator — that would corrupt dispatch) and wraps
@@ -63,10 +71,28 @@ pub const TriggerKind = enum {
     delete,
 };
 
+/// Relationships observable through relationship triggers (`RemoveRel`).
+pub const Rel = enum {
+    /// The builtin `ChildOf` (parent) relationship.
+    child_of,
+};
+
+/// Resolves a `Rel` to its flecs relationship entity.
+pub fn relEntity(rel: Rel) zflecs.entity_t {
+    return switch (rel) {
+        .child_of => zflecs.ChildOf,
+    };
+}
+
 /// Comptime description of an observer trigger, produced by `On(...)`.
 pub const Trigger = struct {
     kind: TriggerKind,
+    /// Component the trigger scopes; unused when `rel` is set.
     component: type,
+    /// Relationship scoped by a relationship trigger (see `RemoveRel`);
+    /// registration builds a wildcard pair term from it instead of a plain
+    /// component term.
+    rel: ?Rel = null,
 };
 
 /// How a component parameter receives its value from the iterator.
@@ -92,10 +118,20 @@ pub const ComponentParam = struct {
     term: usize,
 };
 
-fn TriggerType(comptime kind: TriggerKind, comptime T: type) type {
+/// Runtime type handed to `run` as the trigger parameter: the comptime
+/// `TRIGGER` descriptor plus the matched entity.
+fn TriggerValue(comptime trigger: Trigger) type {
     return struct {
-        pub const TRIGGER = Trigger{ .kind = kind, .component = T };
+        pub const TRIGGER = trigger;
+
+        /// The entity the event fired for. For relationship triggers this is
+        /// the pair's subject (e.g. the child whose `ChildOf` was removed).
+        entity: Entity,
     };
+}
+
+fn TriggerType(comptime kind: TriggerKind, comptime T: type) type {
+    return TriggerValue(Trigger{ .kind = kind, .component = T });
 }
 
 /// Trigger: fires when `T` is added to an entity.
@@ -120,12 +156,21 @@ pub fn Delete(comptime T: type) type {
     return TriggerType(.delete, T);
 }
 
+/// Trigger: fires when the given relationship is removed from an entity,
+/// regardless of target. flecs 4.1.5 observers only match the wildcard pair
+/// form (`docs/observer-spike.md` Q3), and pair terms carry no field data, so
+/// the matched entity is the relationship's subject — e.g. the child whose
+/// `ChildOf` was just removed.
+pub fn RemoveRel(comptime rel: Rel) type {
+    return TriggerValue(Trigger{ .kind = .remove, .component = void, .rel = rel });
+}
+
 /// Declares the event an observer `run` fires on: `z.On(z.Set(Transform))`.
 /// A bare component type means `z.Add(T)`.
 pub fn On(comptime T: type) type {
     if (@typeInfo(T) == .@"struct" and @hasDecl(T, "TRIGGER")) return T;
     if (@typeInfo(T) != .@"struct") {
-        @compileError("z.On expects a trigger (z.Add/z.Remove/z.Set/z.Delete) or a component type, got " ++ @typeName(T));
+        @compileError("z.On expects a trigger (z.Add/z.Remove/z.Set/z.Delete/z.RemoveRel) or a component type, got " ++ @typeName(T));
     }
     return Add(T);
 }
@@ -307,7 +352,9 @@ pub fn Observer(comptime S: type) type {
             var row: usize = 0;
             while (row < rows) : (row += 1) {
                 inline for (param_kinds, 0..) |kind, i| {
-                    if (kind == .entity) {
+                    if (kind == .trigger) {
+                        args[i] = .{ .entity = it.entities_[row] };
+                    } else if (kind == .entity) {
                         args[i] = it.entities_[row];
                     } else if (kind == .component) {
                         bindComponent(&args, i, component_params[i], it, row);

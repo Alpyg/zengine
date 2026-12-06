@@ -100,8 +100,15 @@ pub fn registerObserver(self: *Ecs, comptime T: type) void {
     // The trigger component scopes the event; give it its own term when no
     // component parameter already covers it. flecs requires >= 1 term.
     if (!T.trigger_is_param) {
-        if (zflecs.id(T.trigger.component) == 0) registerComponentType(self, T.trigger.component);
-        terms[count] = .{ .id = zflecs.id(T.trigger.component) };
+        if (T.trigger.rel) |rel| {
+            // Relationship trigger: wildcard pair term. flecs 4.1.5 observers
+            // only match this form (docs/observer-spike.md Q3); pair terms
+            // carry no field data, so the event entity is the pair's subject.
+            terms[count] = .{ .id = zflecs.make_pair(observer_mod.relEntity(rel), zflecs.Wildcard) };
+        } else {
+            if (zflecs.id(T.trigger.component) == 0) registerComponentType(self, T.trigger.component);
+            terms[count] = .{ .id = zflecs.id(T.trigger.component) };
+        }
         count += 1;
     }
     std.debug.assert(count > 0);

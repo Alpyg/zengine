@@ -44,7 +44,6 @@ pub const Setup = z.System(z.Phase.startup, struct {
                 zm.f32x4(0.0, 0.0, 0.0, 1.0),
                 zm.f32x4(0.0, 1.0, 0.0, 0.0),
             ))),
-            z.GlobalTransform{},
             e.flycam.FlycamController{},
             z.Camera{},
             z.RenderTarget{},
@@ -77,7 +76,6 @@ pub const Setup = z.System(z.Phase.startup, struct {
             z.MeshRef{ .handle = mesh_handle },
             z.MaterialRef(TestMaterial){ .handle = material_handle },
             z.Transform{},
-            z.GlobalTransform{},
         });
     }
 });
